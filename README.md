@@ -1,80 +1,69 @@
-# Smart City Issue Reporting System
+# SmarTimis: serverless version
 
-A comprehensive web application designed to empower citizens to report urban issues (such as potholes, broken streetlights, or sanitation problems) and enable city administrators to track and manage these reports efficiently.
+A civic issue-reporting platform for Timișoara, running on AWS Lambda behind Amazon API Gateway.
+
+Other versions: [microservices](https://github.com/elenamoglan/SmartTimisMicroservices)
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U[Browser] --> FE[S3 static website: React]
+  U --> GW[Amazon API Gateway]
+  GW --> L[AWS Lambda: Express app]
+  L --> DB[(Amazon RDS for PostgreSQL)]
+  L --> S3[(S3: uploaded images)]
+```
+
+The Express app is wrapped with `serverless-http`. For the thesis, Lambda reached the database through RDS Proxy.
+
+**Infrastructure as code:** `backend/serverless.yml` (Serverless Framework, with CloudFormation resources) defines the functions, API routes, IAM permissions and both S3 buckets. It does not create the database or RDS Proxy.
+
+**Stack:** React, Vite, Tailwind CSS, Leaflet, Node.js 20, Express, PostgreSQL, JWT
 
 ## Features
 
-*   **Citizen Reporting:** Users can easily report issues with a title, description, and upload an image.
-*   **Geolocation:** Reports are tagged with precise location data and visualized on an interactive map.
-*   **Admin Dashboard:** Administrators can view all reports, filter them, update their status (Open, In Progress, Resolved), and view statistics.
-*   **PDF Reports:** Admins can generate and download PDF reports of the current issue list.
-*   **Notifications:** Users receive real-time notifications when the status of their reported issue changes.
-*   **Likes:** Users can like issues to show support or priority.
-*   **Responsive Design:** Fully optimized for both desktop and mobile devices.
+- Citizens report urban problems with a title, description, photo and map location
+- Administrators view and filter reports, update their status and export PDF summaries
+- Notifications when a report's status changes, and likes on reports
 
-## Prerequisites
+## Deploy
 
-Before you begin, ensure you have the following installed:
-*   [Node.js](https://nodejs.org/) (v18 or higher)
-*   [Docker](https://www.docker.com/) and Docker Compose (for the database)
+You need Node.js 20, the Serverless Framework, AWS credentials and a PostgreSQL database on RDS.
 
-## Installation & Setup
-
-### 1. Database Setup
-The project uses PostgreSQL with PostGIS enabled. We provide a `docker-compose.yml` file for easy setup.
-
-```bash
-# Start the database container
-docker-compose up -d
-```
-
-### 2. Backend Setup
-Navigate to the `backend` directory to install dependencies and initialize the database.
-
-```bash
-cd backend
-
-# Install dependencies
-npm install
-
-# Create environment file (if not present, standard defaults are usually fine for dev)
-# Ensure your .env matches the docker credentials if you changed them.
-
-# Start the server (this will also create initial tables if they don't exist)
-npm run dev
-```
-
-### 3. Frontend Setup
-Navigate to the `frontend` directory.
+1. Set `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `JWT_SECRET` as environment variables. Never commit them.
+2. Create the tables by starting the backend once against the database (`npm install`, then `npm start` in `backend/`, then stop it).
+3. Deploy the API: `serverless deploy` in `backend/`. Note the API Gateway URL it prints.
+4. Build the frontend with that URL, then deploy again to upload it:
 
 ```bash
 cd frontend
-
-# Install dependencies
 npm install
-
-# Start the development server
-npm run dev
+VITE_API_URL=<api-url> npm run build
+cd ../backend
+serverless deploy
 ```
 
-## Usage
+The stack creates publicly readable buckets for the website and uploaded images.
 
-1.  **Access the Application:** Open your browser and go to `http://localhost:5173`.
-2.  **Register:** Click "Get Started" or "Register" to create a new account.
-3.  **Report an Issue:** Log in and use the "Report Issue" button to submit a new report. You can toggle between List View and Map View.
-4.  **Admin Access:**
-    *   By default, new users are registered as `CITIZEN`.
-    *   To access the Admin Dashboard, you must have the `ADMIN` role.
-    *   You can manually promote a user to admin by accessing the database:
-        ```sql
-        UPDATE users SET role = 'ADMIN' WHERE email = 'your-email@example.com';
-        ```
-    *   Once promoted, an "Admin Dashboard" link will appear in the navigation bar.
+## Results
 
-## Tech Stack
+SmarTimis was built three times with the same features, data model and API contract: monolithic, microservices and serverless. This is the subject of my bachelor's thesis at the West University of Timișoara (2026).
 
-*   **Frontend:** React, Vite, Tailwind CSS, Leaflet Maps
-*   **Backend:** Node.js, Express
-*   **Database:** PostgreSQL (with PostGIS)
-*   **Tools:** Docker, JWT Authentication
+k6, median of 10 runs. At 5,000 users most requests failed in every variant, so response times at that level are not compared here.
 
+| Virtual users | Metric | Monolithic | Microservices | Serverless |
+|---|---|---|---|---|
+| 100 | Avg response time | 132 ms | 141 ms | 172 ms |
+| 500 | Avg response time | 1,520 ms | 816 ms | 259 ms |
+| 1,000 | Avg response time | 2,677 ms | 1,993 ms | 532 ms |
+| 1,000 | Error rate | 2.32% | 0.08% | 0.00% |
+| 5,000 | Error rate | 86.16% | 82.16% | 68.00% |
+
+Cost per 1,000 requests:
+
+| Monolithic | Microservices | Serverless |
+|---|---|---|
+| $0.00157 | $0.00108 | $0.01085 |
+
+**Read with care:** each variant ran as a single deployment with no horizontal scaling; load came from a local workstation over the internet; the serverless variant used a much larger database (db.r6g.2xlarge, against db.t3.small for the other two); and its 5,000-user results varied widely because of the Lambda concurrency limit.
